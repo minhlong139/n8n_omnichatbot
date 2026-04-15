@@ -1,0 +1,88 @@
+{
+  "name": "04 - Adapter Web Widget",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webchat_message",
+        "responseMode": "responseNode",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              { "name": "Access-Control-Allow-Origin", "value": "*" }
+            ]
+          }
+        }
+      },
+      "id": "web-trigger",
+      "name": "Web Chat Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform Web Widget event → Unified Schema\nconst body = $json.body || $json;\n\n// Expect body: { session_id, user_name, text, image_url? }\nconst sessionId = body.session_id || `web_${Date.now()}`;\nconst text = body.text || '';\nconst imageUrl = body.image_url || null;\n\nif (!text && !imageUrl) return [];\n\nreturn [{\n  json: {\n    channel: 'webchat',\n    thread_id: `webchat_${sessionId}`,\n    message_id: `webchat_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,\n    from_id: sessionId,\n    from_name: body.user_name || 'Web Visitor',\n    to_id: 'bot',\n    content_type: imageUrl ? 'image' : 'text',\n    text: text,\n    media_url: imageUrl,\n    timestamp: new Date().toISOString(),\n    raw_payload: body\n  }\n}];"
+      },
+      "id": "transform-web",
+      "name": "Transform → Unified Schema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.INGESTION_WEBHOOK_URL || 'http://localhost:5678/webhook/omni_ingest' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 10000, "response": { "response": { "fullResponse": true } } }
+      },
+      "id": "send-to-ingestion-web",
+      "name": "→ Ingestion Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'received', thread_id: $('Transform → Unified Schema').item.json.thread_id }) }}",
+        "options": {}
+      },
+      "id": "respond-web",
+      "name": "Respond to Widget",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [760, 480]
+    },
+    {
+      "parameters": {
+        "content": "## 04 - Web Widget Adapter\n\nNhận POST từ chatbot widget trên website.\n\n**Widget gửi:**\n```json\n{\n  \"session_id\": \"abc123\",\n  \"user_name\": \"Khách\",\n  \"text\": \"Xin chào\",\n  \"image_url\": null\n}\n```\n\n**Response ngay cho widget** để không bị timeout,\nkết quả AI sẽ được push qua WebSocket\nhoặc polling endpoint riêng.",
+        "width": 360,
+        "height": 280
+      },
+      "id": "note-web",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -20]
+    }
+  ],
+  "connections": {
+    "Web Chat Webhook": {
+      "main": [[
+        {"node": "Transform → Unified Schema", "type": "main", "index": 0},
+        {"node": "Respond to Widget", "type": "main", "index": 0}
+      ]]
+    },
+    "Transform → Unified Schema": {
+      "main": [[{"node": "→ Ingestion Pipeline", "type": "main", "index": 0}]]
+    }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "tags": [{"name": "omnichannel"}, {"name": "adapter"}]
+}

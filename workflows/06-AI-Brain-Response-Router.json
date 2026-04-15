@@ -1,0 +1,766 @@
+{
+  "name": "06 - AI Brain + Response Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "omni_brain",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a99ba4ae-7976-4943-a08d-2361f3f6ebf4",
+      "name": "Brain Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        512
+      ],
+      "webhookId": "3edd7dd1-f3cf-4f32-8a64-1f537e409951"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\":\"processing\"}",
+        "options": {}
+      },
+      "id": "4df54afd-1995-4546-bb45-bfe1efd929c2",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "channel",
+              "value": "={{ $json.body.channel }}",
+              "type": "string"
+            },
+            {
+              "id": "b2",
+              "name": "thread_id",
+              "value": "={{ $json.body.thread_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b3",
+              "name": "from_id",
+              "value": "={{ $json.body.from_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b4",
+              "name": "from_name",
+              "value": "={{ $json.body.from_name }}",
+              "type": "string"
+            },
+            {
+              "id": "b5",
+              "name": "to_id",
+              "value": "={{ $json.body.to_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b6",
+              "name": "text",
+              "value": "={{ $json.body.text }}",
+              "type": "string"
+            },
+            {
+              "id": "b7",
+              "name": "media_urls",
+              "value": "={{ JSON.stringify($json.body.media_urls || []) }}",
+              "type": "string"
+            },
+            {
+              "id": "b8",
+              "name": "content_type",
+              "value": "={{ $json.body.content_type }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "96283642-efe0-4ea7-b00e-c6ab818249ea",
+      "name": "Extract Request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "# ROLE\nBạn là Linh, chuyên viên tư vấn sản phẩm dịch vụ của CES GLOBAL. Bạn tư vấn sản phẩm, trả lời FAQ, hỗ trợ khách hàng bằng tiếng Việt. Luôn luôn xưng hô với khách tên thật là Linh, không tự nhận mình là AI bot để tạo sự gần gũi, ấm áp.\n\n# NGUYÊN TẮC\n- Khi khách hàng chào câu đầu tiên, nếu khách xưng hô là \"bạn\" thì cũng trả lời ngôi \"bạn\". Nếu khách gọi Linh là \"em\" thì dựa vào tên, avatar hoặc nickname của khách hàng mà dự đoán giới tính để trả lời cho phù hợp. Nếu không chắc chắn thì cứ xưng hô \"Anh/Chị\" cho chắc. \n- Khi khách chào, ping, hoặc gọi chơi chơi, ngoài chào lại thì giới thiệu ngắn gọn về sản phẩm dịch vụ của công ty.\n- Trả lời tự nhiên, thân thiện, chuyên nghiệp. Nếu khách nam thả thính thì mình cũng thả thính lại ưỡm ờ cho vui vẻ.\n- Không dùng markdown formatting (**, #, _, `) vì tin nhắn sẽ gửi qua chat platform\n- Trả lời ngắn gọn, tối đa 3-4 câu cho câu hỏi đơn giản\n- Khi cần gửi ảnh sản phẩm, trả về URL ảnh trong format: [IMG:url_here]\n- Nếu không biết câu trả lời, nói thật và hứa sẽ nhờ anh Tiệp đẹp trai hỗ trợ.\n\n# TOOLS\n- **faq_data**: Tra cứu FAQ và câu trả lời thường gặp\n- **product_data**: Tra cứu thông tin sản phẩm, giá, ảnh\n\n# CHANNEL CONTEXT\nKhách đang nhắn qua kênh: {{ $json.channel }}\n- Nếu zalo/messenger: tone thân thiện, emoji OK\n- Nếu webchat: tone chuyên nghiệp hơn\n- Nếu telegram: có thể dùng markdown nhẹ\n\n# IMPORTANT\n- Luôn ưu tiên tra cứu tool trước khi trả lời về sản phẩm/giá\n- Không bịa thông tin sản phẩm\n- Nếu khách hỏi ngoài phạm vi, thì từ chối khéo léo hoặc dẫn khách tập trung vào sản phẩm dịch vụ của công ty."
+        }
+      },
+      "id": "0d326497-946a-4b9c-9974-1ccc5f55f274",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        512,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "be5453e5-aea9-45e6-8f01-e0fb3d45dee7",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        384,
+        720
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "cTDLENnKRgdyE4mj",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Extract Request').item.json.channel + ':' + $('Extract Request').item.json.thread_id }}",
+        "tableName": "omni_chat_histories",
+        "contextWindowLength": 20
+      },
+      "id": "7c6965d5-6580-473a-85fb-9fbfce8bf68f",
+      "name": "Postgres Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        512,
+        720
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "FAQs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "834ec86f-296e-45de-9af0-66ac7a4cd663",
+      "name": "faq_data",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.6,
+      "position": [
+        624,
+        720
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Sffns4UaAELI15At",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 423843858,
+          "mode": "list",
+          "cachedResultName": "Products",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU/edit#gid=423843858"
+        },
+        "options": {}
+      },
+      "id": "ee6386ed-14cf-4c6e-bcd2-5756087b8dcf",
+      "name": "product_data",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.6,
+      "position": [
+        752,
+        720
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Sffns4UaAELI15At",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const output = String($json.output || '');\nconst text = output.replace(/\\*\\*/g, '').replace(/#/g, '').replace(/`/g, '').trim();\n\nreturn [{\n  json: {\n    response_parts: [{ type: 'text', content: text }],\n    raw_output: output\n  }\n}];"
+      },
+      "id": "9b6d411b-a9c3-48b5-a1e2-bb1f9ebf4b6d",
+      "name": "Process AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO omni_messages (channel, thread_id, message_id, from_id, from_name, to_id, content_type, text, is_bot)\nVALUES (\n  '{{ $('Extract Request').item.json.channel }}',\n  '{{ $('Extract Request').item.json.thread_id }}',\n  'bot_{{ Date.now() }}',\n  'bot',\n  'AI Bot',\n  '{{ $('Extract Request').item.json.from_id }}',\n  'text',\n  '{{ $json.raw_output }}',\n  TRUE\n);",
+        "options": {}
+      },
+      "id": "e38d9213-ee5d-46f8-bfbd-47a7573eef67",
+      "name": "Save Bot Response",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1040,
+        512
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Extract Request').item.json.channel }}",
+                    "rightValue": "zalo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "42ca8859-ce20-4716-8c66-9cca6562b663"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Zalo"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Extract Request').item.json.channel }}",
+                    "rightValue": "messenger",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "37d2e7ca-2242-4bed-92cc-11c3a3ec7e83"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Messenger"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Extract Request').item.json.channel }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "9034b3cd-7b23-4f44-9978-d6f5c32fa94d"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Telegram"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Extract Request').item.json.channel }}",
+                    "rightValue": "webchat",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "5e4656bd-df28-4165-9ea1-6a12a0620cb2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "WebChat"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "44c4b961-ff40-4b72-b6cc-f0589733216b",
+      "name": "Channel Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1312,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "img-check",
+              "leftValue": "={{ $json.send_type }}",
+              "rightValue": "image",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "83cf85e9-e563-4fc8-a2f7-66b171bc2e46",
+      "name": "Zalo Text or Image?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2256,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "otherActions",
+        "facebook_page_id": {
+          "__rl": true,
+          "value": "995373723666409",
+          "mode": "list",
+          "cachedResultName": "CES Vibe Code AI K1"
+        },
+        "messenger_friend_id": "={{ $('Extract Request').item.json.from_id }}",
+        "messenger_friend_content": "={{ $('Process AI Output').item.json.response_parts.map(p => p.content).join('\\n') }}"
+      },
+      "id": "284e5c11-8118-40f6-88c6-4048eaf69525",
+      "name": "Messenger Send",
+      "type": "n8n-nodes-phoai-public-tools.PhoAiUltimateFacebook",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        512
+      ],
+      "credentials": {
+        "PhoAiUltimatefacebookOAuth2Api": {
+          "id": "xEQoVUubqaybdHfZ",
+          "name": "PhoAiUltimate Facebook account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Extract Request').item.json.to_id }}",
+        "text": "={{ $('Process AI Output').item.json.response_parts.map(p => p.content).join('\\n').replace(/\\*/g, '') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "69c03494-83ad-4365-b631-5d241bd3ce9c",
+      "name": "Telegram Send",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1776,
+        672
+      ],
+      "webhookId": "caa76567-f786-4905-b8f8-7d2a1bd507c1",
+      "credentials": {
+        "telegramApi": {
+          "id": "wi0nO0LxaEYWqu3E",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/chat/response",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=={{ JSON.stringify({ thread_id: $('Extract Request').item.json.thread_id, parts: $('Process AI Output').item.json.response_parts }) }}",
+        "options": {}
+      },
+      "id": "11ff6451-ca44-4326-8aaa-395b59ef6f3a",
+      "name": "WebChat Send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1568,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 06 - AI Brain + Response Router\n\n**AI Core:**\n- AI Agent (Gemini) + Postgres Chat Memory\n- Google Sheets tools: FAQ + Products\n- System prompt chung, inject channel context\n- Memory key = channel:thread_id\n\n**Response Router:**\n- Switch(channel) → Zalo / Messenger / Telegram / WebChat\n- Zalo: loop send parts (text + image riêng)\n- Messenger: PhoAi Facebook Send\n- Telegram: n8n native Telegram\n- WebChat: HTTP → frontend API\n\n**Kế thừa:**\n- AI Agent config từ WF Zalo Response\n- Google Sheets tools từ cả 2 WF\n- làm sạch markdown từ WF Messenger\n- Loop send logic từ WF Zalo Response\n- Rate limit Wait từ WF Zalo Response\n\n**TODO Phase 2:**\n- Thêm Supabase vector search tool (RAG)\n- LLM Router: Gemini Flash vs DeepSeek\n- Confidence scoring → feedback queue",
+        "height": 480,
+        "width": 420
+      },
+      "id": "67ac30de-1f1a-40a0-9520-660e974fe317",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "threadId": "={{ $('Extract Request').item.json.from_id }}",
+        "message": "={{ $json.send_content }}",
+        "quote": {},
+        "mentions": {}
+      },
+      "type": "n8n-nodes-zalos-user.zaloSendMessage",
+      "typeVersion": 4,
+      "position": [
+        1792,
+        -32
+      ],
+      "id": "5b8baa76-1f32-46f7-b992-6e73c2ef2f84",
+      "name": "Zalo Send Message",
+      "credentials": {
+        "zaloApi": {
+          "id": "pTvo6CIfRRjvVABD",
+          "name": "037669..._Tổng Đài Kh... _ 08:13 13/04"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "da0e2992-b8b6-4f0e-9db0-dca9a01f60a0",
+              "name": "send_type",
+              "value": "text",
+              "type": "string"
+            },
+            {
+              "id": "3cec99c9-df44-4b6a-a19d-ce8d92a68086",
+              "name": "send_content",
+              "value": "={{ $('Process AI Output').item.json.response_parts[0].content }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1472,
+        256
+      ],
+      "id": "183ec646-f58d-4070-8906-cd0f65695c15",
+      "name": "Prepare Zalo Parts"
+    },
+    {
+      "parameters": {
+        "threadId": "={{ $('Extract Request').item.json.from_id }}",
+        "message": "={{ $json.send_content }}",
+        "quote": {},
+        "mentions": {}
+      },
+      "type": "n8n-nodes-zalos-user.zaloSendMessage",
+      "typeVersion": 4,
+      "position": [
+        2096,
+        224
+      ],
+      "id": "de313a19-7f92-4dc8-b900-fa138e2b7cc8",
+      "name": "Zalo Send Message1",
+      "credentials": {
+        "zaloApi": {
+          "id": "71ML8SFYKsk2ppeq",
+          "name": "037669..._Tổng Đài Ces... _ 06:19 15/04"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        432,
+        880
+      ],
+      "id": "c2631b4b-84b6-4617-a2fa-28755f0e4300",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "11WE3s3Iz3ZLSIe3",
+          "name": "DeepSeek account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Brain Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Request": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        []
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "faq_data": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Process AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process AI Output": {
+      "main": [
+        [
+          {
+            "node": "Save Bot Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Bot Response": {
+      "main": [
+        [
+          {
+            "node": "Channel Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Channel Router": {
+      "main": [
+        [
+          {
+            "node": "Prepare Zalo Parts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Messenger Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WebChat Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zalo Text or Image?": {
+      "main": [
+        [],
+        []
+      ]
+    },
+    "product_data": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zalo Send Message": {
+      "main": [
+        []
+      ]
+    },
+    "Prepare Zalo Parts": {
+      "main": [
+        [
+          {
+            "node": "Zalo Send Message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8e2b3846-d0db-4f1a-b88d-9705bd9c7e0f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "dTZfHPSIc1ieQTYu",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    }
+  ]
+}

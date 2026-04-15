@@ -1,0 +1,260 @@
+{
+  "name": "10 - Follow-Up & Satisfaction Survey",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] }
+      },
+      "id": "sched-followup",
+      "name": "Every 1 Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT s.channel, s.thread_id, s.from_id, s.status, s.last_user_message_at, s.message_count,\n  COALESCE(p.preferred_pronoun, 'bạn') as pronoun,\n  COALESCE(p.display_name, u.display_name, 'bạn') as customer_name\nFROM omni_sessions s\nLEFT JOIN omni_customer_profiles p ON p.channel = s.channel AND p.platform_user_id = s.from_id\nLEFT JOIN omni_users u ON u.channel = s.channel AND u.platform_user_id = s.from_id\nWHERE (\n  (s.status = 'active' AND s.last_user_message_at < NOW() - INTERVAL '2 minutes' AND s.message_count >= 2)\n  OR\n  (s.status = 'idle_asked' AND s.last_user_message_at < NOW() - INTERVAL '4 minutes')\n)\nAND s.last_user_message_at > NOW() - INTERVAL '30 minutes'\nLIMIT 10;",
+        "options": {}
+      },
+      "id": "get-idle-sessions",
+      "name": "Get Idle Sessions",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 300],
+      "credentials": { "postgres": { "id": "YOUR_PG_ID", "name": "Postgres account" } }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [{ "id": "has-data", "leftValue": "={{ $json.channel }}", "rightValue": "", "operator": { "type": "string", "operation": "exists", "singleValue": true } }],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "has-idle",
+      "name": "Has Idle Sessions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "loop-sessions",
+      "name": "Loop Sessions",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [960, 200]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [{ "leftValue": "={{ $json.status }}", "rightValue": "active", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "outputKey": "IdleCheck", "renameOutput": true
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [{ "leftValue": "={{ $json.status }}", "rightValue": "idle_asked", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "outputKey": "SurveySend", "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "session-status-switch",
+      "name": "Session Status?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1200, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "m1", "name": "channel", "value": "={{ $json.channel }}", "type": "string" },
+            { "id": "m2", "name": "thread_id", "value": "={{ $json.thread_id }}", "type": "string" },
+            { "id": "m3", "name": "from_id", "value": "={{ $json.from_id }}", "type": "string" },
+            { "id": "m4", "name": "message", "value": "={{ $json.pronoun === 'anh' ? 'Anh' : $json.pronoun === 'chị' ? 'Chị' : 'Bạn' }} ơi, {{ $json.pronoun === 'anh' ? 'anh' : $json.pronoun === 'chị' ? 'chị' : 'bạn' }} có cần em hỗ trợ thêm gì không ạ?", "type": "string" },
+            { "id": "m5", "name": "followup_type", "value": "idle_check", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "build-idle-msg",
+      "name": "Build Idle Check Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1440, 100]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "s1", "name": "channel", "value": "={{ $json.channel }}", "type": "string" },
+            { "id": "s2", "name": "thread_id", "value": "={{ $json.thread_id }}", "type": "string" },
+            { "id": "s3", "name": "from_id", "value": "={{ $json.from_id }}", "type": "string" },
+            { "id": "s4", "name": "message", "value": "=Cảm ơn {{ $json.pronoun === 'anh' ? 'anh' : $json.pronoun === 'chị' ? 'chị' : 'bạn' }} đã trò chuyện với em! {{ $json.pronoun === 'anh' ? 'Anh' : $json.pronoun === 'chị' ? 'Chị' : 'Bạn' }} có thể cho em xin đánh giá chất lượng tư vấn được không ạ? Cho em xin điểm từ 1-5 (1=chưa tốt, 5=rất hài lòng) ạ!", "type": "string" },
+            { "id": "s5", "name": "followup_type", "value": "satisfaction_survey", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "build-survey-msg",
+      "name": "Build Survey Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1440, 320]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [{ "leftValue": "={{ $json.channel }}", "rightValue": "zalo", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "outputKey": "Zalo", "renameOutput": true
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [{ "leftValue": "={{ $json.channel }}", "rightValue": "messenger", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "outputKey": "Messenger", "renameOutput": true
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [{ "leftValue": "={{ $json.channel }}", "rightValue": "telegram", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "outputKey": "Telegram", "renameOutput": true
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "channel-router-followup",
+      "name": "Channel Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1680, 200]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.from_id }}",
+        "message": "={{ $json.message }}"
+      },
+      "id": "zalo-followup",
+      "name": "Zalo Send Followup",
+      "type": "n8n-nodes-zalos-user.zaloSendMessage",
+      "typeVersion": 1,
+      "position": [1920, 60],
+      "credentials": { "zaloApi": { "id": "YOUR_ZALO_ID", "name": "Zalo account" } }
+    },
+    {
+      "parameters": {
+        "resource": "otherActions",
+        "facebook_page_id": { "__rl": true, "value": "YOUR_PAGE_ID", "mode": "list" },
+        "messenger_friend_id": "={{ $json.from_id }}",
+        "messenger_friend_content": "={{ $json.message }}"
+      },
+      "id": "fb-followup",
+      "name": "FB Send Followup",
+      "type": "n8n-nodes-phoai-public-tools.PhoAiUltimateFacebook",
+      "typeVersion": 1,
+      "position": [1920, 200],
+      "credentials": { "PhoAiUltimatefacebookOAuth2Api": { "id": "YOUR_FB_ID", "name": "Facebook account" } }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.from_id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {}
+      },
+      "id": "tg-followup",
+      "name": "TG Send Followup",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1920, 340],
+      "credentials": { "telegramApi": { "id": "YOUR_TG_ID", "name": "Telegram Bot" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE omni_sessions SET status = CASE WHEN '{{ $json.followup_type }}' = 'idle_check' THEN 'idle_asked' WHEN '{{ $json.followup_type }}' = 'satisfaction_survey' THEN 'survey_sent' ELSE status END, updated_at = NOW() WHERE channel = '{{ $json.channel }}' AND thread_id = '{{ $json.thread_id }}';",
+        "options": {}
+      },
+      "id": "update-session-status",
+      "name": "Update Session Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2160, 200],
+      "credentials": { "postgres": { "id": "YOUR_PG_ID", "name": "Postgres account" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO omni_followups (channel, thread_id, from_id, followup_type, status, scheduled_at, sent_at)\nVALUES ('{{ $json.channel }}', '{{ $json.thread_id }}', '{{ $json.from_id }}', '{{ $json.followup_type }}', 'sent', NOW(), NOW());",
+        "options": {}
+      },
+      "id": "log-followup",
+      "name": "Log Followup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2400, 200],
+      "credentials": { "postgres": { "id": "YOUR_PG_ID", "name": "Postgres account" } }
+    },
+    {
+      "parameters": { "amount": 1 },
+      "id": "wait-between",
+      "name": "Wait 1s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2640, 200]
+    },
+    {
+      "parameters": {
+        "content": "## 10 - Follow-Up & Satisfaction Survey\n\nChạy mỗi phút, check sessions idle.\n\n**Logic:**\n1. Session active + idle >2 phút → Hỏi cần hỗ trợ thêm?\n2. Session idle_asked + no reply >2 phút → Gửi survey đánh giá 1-5\n3. User trả lời rating → WF06 Brain xử lý lưu kết quả\n\n**Xưng hô cá nhân hóa:**\n- Dùng pronoun từ customer profile\n- anh/chị/bạn tùy giới tính\n\n**Session lifecycle:**\nactive → idle_asked → survey_sent → closed\n\n**WF05 Ingestion cần bổ sung:**\n- Upsert omni_sessions mỗi khi có tin nhắn mới\n- Reset status = 'active' khi user reply",
+        "width": 400, "height": 380
+      },
+      "id": "note-followup",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -100]
+    }
+  ],
+  "connections": {
+    "Every 1 Minute": { "main": [[{ "node": "Get Idle Sessions", "type": "main", "index": 0 }]] },
+    "Get Idle Sessions": { "main": [[{ "node": "Has Idle Sessions?", "type": "main", "index": 0 }]] },
+    "Has Idle Sessions?": { "main": [[{ "node": "Loop Sessions", "type": "main", "index": 0 }], []] },
+    "Loop Sessions": { "main": [[{ "node": "Session Status?", "type": "main", "index": 0 }]] },
+    "Session Status?": { "main": [[{ "node": "Build Idle Check Message", "type": "main", "index": 0 }], [{ "node": "Build Survey Message", "type": "main", "index": 0 }]] },
+    "Build Idle Check Message": { "main": [[{ "node": "Channel Router", "type": "main", "index": 0 }]] },
+    "Build Survey Message": { "main": [[{ "node": "Channel Router", "type": "main", "index": 0 }]] },
+    "Channel Router": { "main": [[{ "node": "Zalo Send Followup", "type": "main", "index": 0 }], [{ "node": "FB Send Followup", "type": "main", "index": 0 }], [{ "node": "TG Send Followup", "type": "main", "index": 0 }]] },
+    "Zalo Send Followup": { "main": [[{ "node": "Update Session Status", "type": "main", "index": 0 }]] },
+    "FB Send Followup": { "main": [[{ "node": "Update Session Status", "type": "main", "index": 0 }]] },
+    "TG Send Followup": { "main": [[{ "node": "Update Session Status", "type": "main", "index": 0 }]] },
+    "Update Session Status": { "main": [[{ "node": "Log Followup", "type": "main", "index": 0 }]] },
+    "Log Followup": { "main": [[{ "node": "Wait 1s", "type": "main", "index": 0 }]] },
+    "Wait 1s": { "main": [[{ "node": "Loop Sessions", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{"name": "omnichannel"}, {"name": "followup"}]
+}

@@ -1,0 +1,146 @@
+{
+  "name": "09 - Customer Profiling",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 15 }] }
+      },
+      "id": "sched-profile",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT DISTINCT u.channel, u.platform_user_id, u.display_name,\n  COALESCE(p.profile_summary, '') as current_summary,\n  COALESCE(p.predicted_gender, 'unknown') as gender,\n  COALESCE(p.preferred_pronoun, 'bạn') as pronoun\nFROM omni_users u\nLEFT JOIN omni_customer_profiles p ON p.channel = u.channel AND p.platform_user_id = u.platform_user_id\nWHERE u.last_seen > NOW() - INTERVAL '24 hours'\n  AND (p.last_profiled_at IS NULL OR p.last_profiled_at < NOW() - INTERVAL '6 hours')\nLIMIT 20;",
+        "options": {}
+      },
+      "id": "get-users-to-profile",
+      "name": "Get Users to Profile",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 300],
+      "credentials": { "postgres": { "id": "YOUR_PG_ID", "name": "Postgres account" } }
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "loop-users",
+      "name": "Loop Users",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT role, text, created_at FROM (\n  SELECT 'user' as role, text, created_at FROM omni_messages\n  WHERE channel = '{{ $json.channel }}' AND from_id = '{{ $json.platform_user_id }}' AND is_bot = FALSE\n  UNION ALL\n  SELECT 'bot' as role, text, created_at FROM omni_messages\n  WHERE channel = '{{ $json.channel }}' AND to_id = '{{ $json.platform_user_id }}' AND is_bot = TRUE\n) combined ORDER BY created_at DESC LIMIT 30;",
+        "options": {}
+      },
+      "id": "get-recent-messages",
+      "name": "Get Recent Messages",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [960, 300],
+      "credentials": { "postgres": { "id": "YOUR_PG_ID", "name": "Postgres account" } }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "p1", "name": "channel", "value": "={{ $('Loop Users').item.json.channel }}", "type": "string" },
+            { "id": "p2", "name": "platform_user_id", "value": "={{ $('Loop Users').item.json.platform_user_id }}", "type": "string" },
+            { "id": "p3", "name": "display_name", "value": "={{ $('Loop Users').item.json.display_name }}", "type": "string" },
+            { "id": "p4", "name": "current_summary", "value": "={{ $('Loop Users').item.json.current_summary }}", "type": "string" },
+            { "id": "p5", "name": "conversation_text", "value": "={{ $input.all().map(i => i.json.role + ': ' + (i.json.text || '').substring(0, 100)).join('\\n') }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prepare-context",
+      "name": "Prepare Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=YOUR_GEMINI_KEY",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Phân tích hội thoại sau và trả về JSON (KHÔNG markdown, KHÔNG backtick):\\n\\nTên: ' + $json.display_name + '\\nHội thoại gần nhất:\\n' + $json.conversation_text.substring(0, 1500) + '\\n\\nTrả về đúng format JSON:\\n{\"gender\": \"male/female/unknown\", \"pronoun\": \"anh/chị/bạn\", \"age_range\": \"18-25/26-35/36-45/46+/unknown\", \"interests\": [\"tag1\",\"tag2\"], \"purchase_history\": \"mô tả ngắn hoặc empty\", \"behavioral_notes\": \"ghi chú ngắn dưới 50 từ\", \"profile_summary\": \"tóm tắt 1 dòng dưới 150 ký tự\"}\\n\\nQuy tắc:\\n- Dự đoán gender từ tên Việt Nam (Anh/Hùng/Minh thường nam, Hoa/Lan/Thảo thường nữ)\\n- Nếu trong hội thoại khách tự xưng anh/chị thì ưu tiên theo đó\\n- profile_summary PHẢI dưới 150 ký tự\\n- Chỉ trả JSON, không giải thích' }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 500 } }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "ai-profile",
+      "name": "AI Analyze Profile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1440, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "r1", "name": "channel", "value": "={{ $('Prepare Context').item.json.channel }}", "type": "string" },
+            { "id": "r2", "name": "platform_user_id", "value": "={{ $('Prepare Context').item.json.platform_user_id }}", "type": "string" },
+            { "id": "r3", "name": "display_name", "value": "={{ $('Prepare Context').item.json.display_name }}", "type": "string" },
+            { "id": "r4", "name": "ai_response", "value": "={{ $json.candidates?.[0]?.content?.parts?.[0]?.text || '{}' }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-ai-response",
+      "name": "Extract AI Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO omni_customer_profiles (channel, platform_user_id, display_name, predicted_gender, predicted_age_range, preferred_pronoun, interests, purchase_history, behavioral_notes, profile_summary, last_profiled_at)\nSELECT \n  '{{ $json.channel }}',\n  '{{ $json.platform_user_id }}',\n  '{{ $json.display_name }}',\n  COALESCE((ai->>'gender')::text, 'unknown'),\n  COALESCE((ai->>'age_range')::text, 'unknown'),\n  COALESCE((ai->>'pronoun')::text, 'bạn'),\n  COALESCE(ARRAY(SELECT jsonb_array_elements_text(ai->'interests')), ARRAY[]::text[]),\n  COALESCE((ai->>'purchase_history')::text, ''),\n  COALESCE((ai->>'behavioral_notes')::text, ''),\n  COALESCE(LEFT((ai->>'profile_summary')::text, 150), ''),\n  NOW()\nFROM (SELECT '{{ $json.ai_response }}'::jsonb as ai) parsed\nON CONFLICT (channel, platform_user_id) DO UPDATE SET\n  display_name = EXCLUDED.display_name,\n  predicted_gender = EXCLUDED.predicted_gender,\n  predicted_age_range = EXCLUDED.predicted_age_range,\n  preferred_pronoun = EXCLUDED.preferred_pronoun,\n  interests = EXCLUDED.interests,\n  purchase_history = EXCLUDED.purchase_history,\n  behavioral_notes = EXCLUDED.behavioral_notes,\n  profile_summary = EXCLUDED.profile_summary,\n  last_profiled_at = NOW(),\n  updated_at = NOW();",
+        "options": {}
+      },
+      "id": "upsert-profile",
+      "name": "Upsert Profile",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1920, 300],
+      "credentials": { "postgres": { "id": "YOUR_PG_ID", "name": "Postgres account" } }
+    },
+    {
+      "parameters": { "amount": 2 },
+      "id": "rate-limit-profile",
+      "name": "Rate Limit",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2160, 300]
+    },
+    {
+      "parameters": {
+        "content": "## 09 - Customer Profiling\n\nChạy mỗi 15 phút, profile users active 24h qua.\n\n**Luồng:** Get users chưa profile → Lấy 30 tin gần nhất → AI phân tích → Upsert profile\n\n**AI phân tích:**\n- Giới tính từ tên VN + cách xưng hô trong chat\n- Sở thích, thói quen từ nội dung hội thoại\n- Lịch sử mua hàng\n- Tóm tắt ngắn <150 ký tự\n\n**Token optimization:**\n- Chỉ gửi 30 tin gần nhất\n- Mỗi tin cắt 100 ký tự\n- Tổng context ~1500 chars\n- Dùng Gemini Flash (rẻ nhất)\n- Re-profile mỗi 6h, không liên tục",
+        "width": 380, "height": 340
+      },
+      "id": "note-profile",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -60]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": { "main": [[{ "node": "Get Users to Profile", "type": "main", "index": 0 }]] },
+    "Get Users to Profile": { "main": [[{ "node": "Loop Users", "type": "main", "index": 0 }]] },
+    "Loop Users": { "main": [[{ "node": "Get Recent Messages", "type": "main", "index": 0 }]] },
+    "Get Recent Messages": { "main": [[{ "node": "Prepare Context", "type": "main", "index": 0 }]] },
+    "Prepare Context": { "main": [[{ "node": "AI Analyze Profile", "type": "main", "index": 0 }]] },
+    "AI Analyze Profile": { "main": [[{ "node": "Extract AI Response", "type": "main", "index": 0 }]] },
+    "Extract AI Response": { "main": [[{ "node": "Upsert Profile", "type": "main", "index": 0 }]] },
+    "Upsert Profile": { "main": [[{ "node": "Rate Limit", "type": "main", "index": 0 }]] },
+    "Rate Limit": { "main": [[{ "node": "Loop Users", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{"name": "omnichannel"}, {"name": "profiling"}]
+}

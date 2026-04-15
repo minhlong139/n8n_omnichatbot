@@ -1,0 +1,348 @@
+{
+  "name": "07 - RAG Knowledge Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "8c35497f-bf9d-4053-8c6f-b9601681aea6",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "FAQs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "833476db-b622-4dc6-bb95-80cec00984e4",
+      "name": "Read FAQ Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        240,
+        288
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Sffns4UaAELI15At",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 423843858,
+          "mode": "list",
+          "cachedResultName": "Products",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU/edit#gid=423843858"
+        },
+        "options": {}
+      },
+      "id": "454bc992-34ac-49c0-b041-3415a368e9ca",
+      "name": "Read Products Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        240,
+        528
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Sffns4UaAELI15At",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform FAQ rows into knowledge documents\nconst items = $input.all();\nreturn items.map((item, i) => {\n  const row = item.json;\n  // Combine question + answer into a searchable document\n  const content = Object.entries(row)\n    .map(([key, val]) => `${key}: ${val}`)\n    .join('\\n');\n  \n  return {\n    json: {\n      source: 'google_sheets_faq',\n      source_id: `faq_${i}`,\n      title: row['Câu hỏi'] || row['Question'] || `FAQ #${i+1}`,\n      content: content,\n      metadata: JSON.stringify({ sheet: 'FAQ', row_index: i })\n    }\n  };\n});"
+      },
+      "id": "2998d848-5577-4400-91b1-2284da584562",
+      "name": "Transform FAQ → Docs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform Product rows into knowledge documents\nconst items = $input.all();\nreturn items.map((item, i) => {\n  const row = item.json;\n  const content = Object.entries(row)\n    .map(([key, val]) => `${key}: ${val}`)\n    .join('\\n');\n  \n  return {\n    json: {\n      source: 'google_sheets_products',\n      source_id: `product_${i}`,\n      title: row['Tên món'] || row['Tên sản phẩm'] || row['Product'] || `Product #${i+1}`,\n      content: content,\n      metadata: JSON.stringify({ sheet: 'Products', row_index: i })\n    }\n  };\n});"
+      },
+      "id": "c1b62306-5bac-49e5-96b0-852e8dee940d",
+      "name": "Transform Products → Docs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        528
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "11f72a07-7e31-4202-8605-e80824d6d7f5",
+      "name": "Merge All Docs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1/models/text-embedding-004:embedContent?key={{ $env.GOOGLE_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'models/text-embedding-004', content: { parts: [{ text: $json.content }] } }) }}",
+        "options": {}
+      },
+      "id": "b108ae02-7069-4b43-81d4-9af4c5498450",
+      "name": "Generate Embedding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1024,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO omni_knowledge (source, source_id, title, content, embedding, metadata)\nVALUES (\n  '{{ $('Merge All Docs').item.json.source }}',\n  '{{ $('Merge All Docs').item.json.source_id }}',\n  '{{ $('Merge All Docs').item.json.title }}',\n  '{{ $('Merge All Docs').item.json.content }}',\n  '{{ JSON.stringify($json.embedding?.values || []) }}'::vector,\n  '{{ $('Merge All Docs').item.json.metadata }}'::jsonb\n)\nON CONFLICT (source, source_id) DO UPDATE SET\n  title = EXCLUDED.title,\n  content = EXCLUDED.content,\n  embedding = EXCLUDED.embedding,\n  metadata = EXCLUDED.metadata,\n  updated_at = NOW();",
+        "options": {}
+      },
+      "id": "3d635877-2880-4240-86a5-5b253dcfe2e2",
+      "name": "Upsert to omni_knowledge",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "id": "ba1a1c9c-e8cc-4e33-b95b-ccc261434341",
+      "name": "Batch (5 at a time)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        848,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 1
+      },
+      "id": "278e8b57-3d5e-499c-bc06-355c084e3057",
+      "name": "API Rate Limit",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        400
+      ],
+      "webhookId": "5f2dd395-4bdd-456a-9842-a1e17dc2c3b1"
+    },
+    {
+      "parameters": {
+        "content": "## 07 - RAG Knowledge Sync\n\nChạy mỗi giờ (hoặc trigger manual):\n1. Đọc Google Sheets (FAQ + Products)\n2. Transform thành documents\n3. Generate embeddings (Google text-embedding-004)\n4. Upsert vào omni_knowledge (pgvector)\n\n**Mở rộng:**\n- Thêm nguồn: PDF, website, docs\n- Dùng Supabase Vector Search tool trong AI Brain\n- Thêm UNIQUE(source, source_id) constraint\n\n**Lưu ý:**\n- Cần env var: GOOGLE_API_KEY\n- Batch 5 docs/lần để tránh rate limit\n- Embedding dimension = 768 (text-embedding-004)",
+        "height": 340,
+        "width": 400
+      },
+      "id": "c5229c8a-ade6-4f3a-8164-87980fa57d21",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Read FAQ Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Products Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read FAQ Sheet": {
+      "main": [
+        [
+          {
+            "node": "Transform FAQ → Docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Products Sheet": {
+      "main": [
+        [
+          {
+            "node": "Transform Products → Docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform FAQ → Docs": {
+      "main": [
+        [
+          {
+            "node": "Merge All Docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Products → Docs": {
+      "main": [
+        [
+          {
+            "node": "Merge All Docs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge All Docs": {
+      "main": [
+        [
+          {
+            "node": "Batch (5 at a time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch (5 at a time)": {
+      "main": [
+        [
+          {
+            "node": "Generate Embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Embedding": {
+      "main": [
+        [
+          {
+            "node": "Upsert to omni_knowledge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert to omni_knowledge": {
+      "main": [
+        [
+          {
+            "node": "API Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API Rate Limit": {
+      "main": [
+        [
+          {
+            "node": "Batch (5 at a time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "665b8fe6-d999-45db-af88-4f369b0da45b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "KbCuP4xiWbHDB8oD",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    },
+    {
+      "updatedAt": "2026-04-13T04:55:16.214Z",
+      "createdAt": "2026-04-13T04:55:16.214Z",
+      "id": "Ar5LwyoXyQdMaDFP",
+      "name": "rag"
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+{
+  "name": "01 - Adapter Zalo",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Transform Zalo raw event → Unified Schema\nconst msg = $json.message || $json;\nconst data = msg.data || {};\nconst isSelf = data.uidFrom === data.idTo;\n\n// Skip self messages\nif (isSelf) return [];\n\n// Determine content type\nlet contentType = 'text';\nlet text = data.content || '';\nlet mediaUrl = null;\n\nconst msgType = data.msgType || 'webchat';\nif (msgType === 'chat.photo' || msgType === 'photo') {\n  contentType = 'image';\n  mediaUrl = data.thumb || data.url || '';\n  text = data.description || '';\n} else if (msgType === 'chat.sticker' || msgType === 'sticker') {\n  contentType = 'sticker';\n  text = '[sticker]';\n} else if (msgType === 'chat.file' || msgType === 'file') {\n  contentType = 'file';\n  text = data.fileName || '[file]';\n  mediaUrl = data.url || '';\n}\n\nreturn [{\n  json: {\n    channel: 'zalo',\n    thread_id: `zalo_${msg.threadId || data.uidFrom}`,\n    message_id: `zalo_${data.msgId}`,\n    from_id: data.uidFrom || '',\n    from_name: data.dName || '',\n    to_id: data.idTo || '',\n    content_type: contentType,\n    text: text,\n    media_url: mediaUrl,\n    timestamp: new Date().toISOString(),\n    raw_payload: data\n  }\n}];"
+      },
+      "id": "3d5aaa1f-4498-41c6-8127-444378ab44e9",
+      "name": "Transform → Unified Schema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/omni_ingest",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "ba664820-7109-41ba-bd11-92e0b4ca7e7c",
+      "name": "→ Ingestion Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 01 - Zalo Adapter\n\nNhận tin nhắn từ Zalo → Transform thành unified schema → Gửi sang Ingestion Pipeline.\n\n**Kế thừa từ WF cũ:**\n- Zalo Message Trigger\n- Transform Zalo Data logic\n- Lọc isSelf (giờ nằm trong transform)\n\n**Đã loại bỏ:**\n- Debounce (chuyển sang Ingestion)\n- SaveToChats (chuyển sang Brain)\n- SendOnMessage (thay bằng HTTP → Ingestion)",
+        "height": 280,
+        "width": 380
+      },
+      "id": "f474227d-7965-442c-97c9-95feee89269d",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-zalos-user.zaloLoginByQr",
+      "typeVersion": 1,
+      "position": [
+        -448,
+        96
+      ],
+      "id": "c56e8db6-7d95-43cc-a746-28fa45760b98",
+      "name": "Zalo Login Via QR Code",
+      "credentials": {
+        "n8nZaloApi": {
+          "id": "iuhAQXOJzX5YvdMK",
+          "name": "n8n Zalo Account Credential account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-zalos-user.zaloMessageTrigger",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        336
+      ],
+      "id": "475ce8c4-47ec-48e4-9c08-32cdb9b73fe3",
+      "name": "Zalo Message Trigger1",
+      "webhookId": "cc46154d-cbb6-4bd9-b4d3-28d8d718fd03",
+      "credentials": {
+        "zaloApi": {
+          "id": "71ML8SFYKsk2ppeq",
+          "name": "037669..._Tổng Đài Ces... _ 06:19 15/04"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Transform → Unified Schema": {
+      "main": [
+        [
+          {
+            "node": "→ Ingestion Pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zalo Message Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Transform → Unified Schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "dc21a904-37ad-4857-a55b-a64ae767ac3a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "Y9gbgqIPCQg8ai3p",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    },
+    {
+      "updatedAt": "2026-04-13T04:27:38.548Z",
+      "createdAt": "2026-04-13T04:27:38.548Z",
+      "id": "e2uMakkXJRdbfayp",
+      "name": "adapter"
+    }
+  ]
+}

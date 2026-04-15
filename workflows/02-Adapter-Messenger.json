@@ -1,0 +1,128 @@
+{
+  "name": "02 - Adapter Messenger",
+  "nodes": [
+    {
+      "parameters": {
+        "facebook_page_id": {
+          "__rl": true,
+          "value": "995373723666409",
+          "mode": "list",
+          "cachedResultName": "CES Vibe Code AI K1"
+        }
+      },
+      "id": "59e02d96-bd22-4ee3-b103-d4cd8c96a4b7",
+      "name": "Facebook Messenger Trigger",
+      "type": "n8n-nodes-phoai-public-tools.PhoAiUltimateFacebookTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ],
+      "webhookId": "094b6c0c-8f11-4caa-9ed3-17c1deeb668d",
+      "credentials": {
+        "PhoAiUltimatefacebookOAuth2Api": {
+          "id": "xEQoVUubqaybdHfZ",
+          "name": "PhoAiUltimate Facebook account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform Facebook Messenger event → Unified Schema\nconst messaging = $json.messaging?.[0] || $json;\nconst senderId = messaging.sender?.id || $json.sender_info?.id || '';\nconst senderName = $json.sender_info?.name || '';\nconst recipientId = messaging.recipient?.id || '';\nconst message = messaging.message || {};\n\n// Determine content type\nlet contentType = 'text';\nlet text = message.text || '';\nlet mediaUrl = null;\n\nif (message.attachments && message.attachments.length > 0) {\n  const att = message.attachments[0];\n  if (att.type === 'image') {\n    contentType = 'image';\n    mediaUrl = att.payload?.url || '';\n  } else if (att.type === 'video') {\n    contentType = 'video';\n    mediaUrl = att.payload?.url || '';\n  } else if (att.type === 'file') {\n    contentType = 'file';\n    mediaUrl = att.payload?.url || '';\n  } else if (att.type === 'audio') {\n    contentType = 'audio';\n    mediaUrl = att.payload?.url || '';\n  }\n  if (!text) text = `[${contentType}]`;\n}\n\n// Skip if no content\nif (!text && !mediaUrl) return [];\n\nreturn [{\n  json: {\n    channel: 'messenger',\n    thread_id: `messenger_${senderId}`,\n    message_id: `messenger_${message.mid || Date.now()}`,\n    from_id: senderId,\n    from_name: senderName,\n    to_id: recipientId,\n    content_type: contentType,\n    text: text,\n    media_url: mediaUrl,\n    timestamp: new Date().toISOString(),\n    raw_payload: $json\n  }\n}];"
+      },
+      "id": "6331db95-db99-4ac5-aa47-984d28ca1625",
+      "name": "Transform → Unified Schema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:5678/webhook/omni_ingest",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "788defce-8388-4102-bddb-8f748a13e0f9",
+      "name": "→ Ingestion Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        544,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 02 - Messenger Adapter\n\nNhận tin nhắn từ Facebook Messenger → Transform → Gửi sang Ingestion.\n\n**Kế thừa từ WF Chăm sóc KH FB:**\n- PhoAi Facebook Trigger\n- Sender info extraction\n\n**Đã loại bỏ:**\n- AI Agent (chuyển sang Brain)\n- Google Sheets tools (chuyển sang Brain)\n- Memory (chuyển sang Brain)\n- Làm sạch dữ liệu (chuyển sang Response Router)\n- Gửi tin nhắn (chuyển sang Response Router)",
+        "height": 280,
+        "width": 380
+      },
+      "id": "a39d6f42-495a-4d8a-b052-8c0955c55ac7",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -32
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Facebook Messenger Trigger": {
+      "main": [
+        [
+          {
+            "node": "Transform → Unified Schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform → Unified Schema": {
+      "main": [
+        [
+          {
+            "node": "→ Ingestion Pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c824b096-e7dc-4171-82e2-c7c9a2d61c14",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "6clzJ5fJV6YcnKbe",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    },
+    {
+      "updatedAt": "2026-04-13T04:27:38.548Z",
+      "createdAt": "2026-04-13T04:27:38.548Z",
+      "id": "e2uMakkXJRdbfayp",
+      "name": "adapter"
+    }
+  ]
+}

@@ -1,0 +1,387 @@
+{
+  "name": "08 - Learning Loop (Feedback → Retrain)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "c4906dd4-6e58-410a-8b36-032909345781",
+      "name": "Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.*, u.display_name, u.channel as user_channel\nFROM omni_feedback f\nLEFT JOIN omni_users u ON u.platform_user_id = (\n  SELECT from_id FROM omni_messages\n  WHERE thread_id = f.thread_id AND channel = f.channel AND is_bot = FALSE\n  ORDER BY created_at DESC LIMIT 1\n) AND u.channel = f.channel\nWHERE f.is_reviewed = FALSE\nORDER BY f.created_at ASC\nLIMIT 50;",
+        "options": {}
+      },
+      "id": "d307b0d8-b86e-46e1-9b31-5c8568381b61",
+      "name": "Get Pending Feedback",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-rows",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f27c5000-2834-4877-95bf-7d40bb4a001b",
+      "name": "Has Pending?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build a summary report for human review\nconst items = $input.all();\nconst report = items.map((item, i) => {\n  const f = item.json;\n  return `--- #${i+1} (${f.channel}) ---\nThread: ${f.thread_id}\nUser said: ${f.user_message}\nBot replied: ${f.bot_response}\nConfidence: ${f.confidence || 'N/A'}\nType: ${f.feedback_type || 'low_confidence'}\n`;\n}).join('\\n');\n\nconst summary = `📋 Feedback Report (${items.length} items pending)\\n\\n${report}`;\n\nreturn [{\n  json: {\n    report: summary,\n    count: items.length,\n    ids: items.map(i => i.json.id)\n  }\n}];"
+      },
+      "id": "713071fb-68fe-4c3b-9584-6c4549c53bca",
+      "name": "Build Review Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_WEBHOOK || 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.report }) }}",
+        "options": {}
+      },
+      "id": "363e73b4-38f0-4def-9189-abe2eeaa999f",
+      "name": "Notify Team (Slack/Zalo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "omni_feedback_resolve",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "9f861a68-978b-44f2-b211-2c075ec37a50",
+      "name": "Resolve Feedback Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        672
+      ],
+      "webhookId": "8ebc9b5e-967d-47ca-ac06-14f18af89c1d"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process resolved feedback\n// Expected body: { feedback_id, action: 'approve'|'correct', correct_answer?, add_to_faq? }\nconst body = $json.body;\nconst feedbackId = body.feedback_id;\nconst action = body.action;\n\nreturn [{\n  json: {\n    feedback_id: feedbackId,\n    action: action,\n    correct_answer: body.correct_answer || null,\n    add_to_faq: body.add_to_faq || false,\n    reviewer_notes: body.notes || ''\n  }\n}];"
+      },
+      "id": "40d4a70e-2482-4512-8304-ca0c5746ef9a",
+      "name": "Process Resolution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE omni_feedback SET is_reviewed = TRUE, reviewer_notes = '{{ $json.reviewer_notes }}' WHERE id = {{ $json.feedback_id }};",
+        "options": {}
+      },
+      "id": "8a188d7a-ba66-4ee7-82c6-6f295ee45dbc",
+      "name": "Mark Reviewed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        672
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "add-faq-check",
+              "leftValue": "={{ $('Process Resolution').item.json.add_to_faq }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6fec301a-bbf7-4a45-9ed3-a0002ffa9d14",
+      "name": "Add to FAQ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1ebA2bz4WF61gvGyTbQ8xuLdhXwso4NBeEDoP1lvxPQU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "FAQs"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Question",
+              "displayName": "Question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Answer",
+              "displayName": "Answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "21fb8bd4-e5c9-471e-a2c2-d6c2cb36b2bc",
+      "name": "Append to FAQ Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        960,
+        592
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Sffns4UaAELI15At",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 08 - Learning Loop\n\n**Automatic (mỗi 6h):**\n1. Scan omni_feedback chưa review\n2. Build report → Notify team qua Slack/Zalo\n\n**Manual (webhook):**\n1. Team gửi POST resolve feedback\n2. Mark reviewed + optionally add to FAQ\n3. FAQ Sheet update → WF07 auto re-embed\n\n**Cách AI đẩy vào feedback queue:**\nTrong WF06 Brain, thêm logic sau AI Agent:\n- Parse confidence từ output\n- Nếu confidence < threshold → INSERT omni_feedback\n- Hoặc user phản hồi '❌' → trigger INSERT\n\n**Vòng lặp học:**\nFeedback → Review → FAQ Sheet → RAG Sync → AI có thêm kiến thức",
+        "height": 360,
+        "width": 400
+      },
+      "id": "a06725c6-81e1-45d9-a92c-f079c4ebe25f",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 6 Hours": {
+      "main": [
+        [
+          {
+            "node": "Get Pending Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending Feedback": {
+      "main": [
+        [
+          {
+            "node": "Has Pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Pending?": {
+      "main": [
+        [
+          {
+            "node": "Build Review Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Review Report": {
+      "main": [
+        [
+          {
+            "node": "Notify Team (Slack/Zalo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Feedback Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Resolution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Resolution": {
+      "main": [
+        [
+          {
+            "node": "Mark Reviewed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Reviewed": {
+      "main": [
+        [
+          {
+            "node": "Add to FAQ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to FAQ?": {
+      "main": [
+        [
+          {
+            "node": "Append to FAQ Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "53493165-0a66-40fb-9b79-74f7a3e5a589",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "cnp6pbVcdOyykNUt",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    },
+    {
+      "updatedAt": "2026-04-13T04:57:06.331Z",
+      "createdAt": "2026-04-13T04:57:06.331Z",
+      "id": "4TmGd59iYBtKHVV1",
+      "name": "learning"
+    }
+  ]
+}

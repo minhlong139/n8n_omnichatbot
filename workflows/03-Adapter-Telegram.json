@@ -1,0 +1,126 @@
+{
+  "name": "03 - Adapter Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "d518b622-3331-4e1d-ae12-47b9d1f32a3c",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        272
+      ],
+      "webhookId": "21513b95-09db-4d92-b208-3d17239c8f41",
+      "credentials": {
+        "telegramApi": {
+          "id": "wi0nO0LxaEYWqu3E",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform Telegram event → Unified Schema\nconst msg = $json.message || $json;\nconst chat = msg.chat || {};\nconst from = msg.from || {};\n\n// Determine content type\nlet contentType = 'text';\nlet text = msg.text || msg.caption || '';\nlet mediaUrl = null;\n\nif (msg.photo && msg.photo.length > 0) {\n  contentType = 'image';\n  // Get highest resolution photo\n  const photo = msg.photo[msg.photo.length - 1];\n  mediaUrl = photo.file_id; // Will need Bot API getFile to get URL\n} else if (msg.document) {\n  contentType = 'file';\n  mediaUrl = msg.document.file_id;\n  if (!text) text = msg.document.file_name || '[file]';\n} else if (msg.voice) {\n  contentType = 'audio';\n  mediaUrl = msg.voice.file_id;\n  text = '[voice message]';\n} else if (msg.sticker) {\n  contentType = 'sticker';\n  text = msg.sticker.emoji || '[sticker]';\n}\n\nif (!text && !mediaUrl) return [];\n\nconst displayName = [from.first_name, from.last_name].filter(Boolean).join(' ');\n\nreturn [{\n  json: {\n    channel: 'telegram',\n    thread_id: `telegram_${chat.id}`,\n    message_id: `telegram_${msg.message_id}`,\n    from_id: String(from.id || ''),\n    from_name: displayName || from.username || '',\n    to_id: String(chat.id || ''),\n    content_type: contentType,\n    text: text,\n    media_url: mediaUrl,\n    timestamp: msg.date ? new Date(msg.date * 1000).toISOString() : new Date().toISOString(),\n    raw_payload: $json\n  }\n}];"
+      },
+      "id": "910f1f74-7872-470c-b51f-21f65e1bd26b",
+      "name": "Transform → Unified Schema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:5678/webhook/omni_ingest",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "9ad3c874-c6ea-4b7e-b279-f06ecf9a527b",
+      "name": "→ Ingestion Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        528,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 03 - Telegram Adapter\n\nDùng n8n native Telegram Trigger.\nHỗ trợ: text, photo, document, voice, sticker.\n\n**Lưu ý:**\n- Telegram file_id cần gọi Bot API getFile\n  để lấy download URL thực\n- Có thể thêm node HTTP Request để resolve\n  file_id → URL trước khi gửi Ingestion",
+        "height": 220,
+        "width": 360
+      },
+      "id": "52ef63c8-3d32-4f34-9efb-f76b4347d840",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Transform → Unified Schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform → Unified Schema": {
+      "main": [
+        [
+          {
+            "node": "→ Ingestion Pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "efc420c4-b10e-4f4c-bc1d-bc5328e5235f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "kAladilLKC7daCt5",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    },
+    {
+      "updatedAt": "2026-04-13T04:27:38.548Z",
+      "createdAt": "2026-04-13T04:27:38.548Z",
+      "id": "e2uMakkXJRdbfayp",
+      "name": "adapter"
+    }
+  ]
+}

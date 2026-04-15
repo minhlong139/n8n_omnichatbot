@@ -1,0 +1,516 @@
+{
+  "name": "05 - Unified Ingestion Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "omni_ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "7063ca40-acf0-4d7e-9482-c169164a8668",
+      "name": "Ingestion Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        320
+      ],
+      "webhookId": "fcc001ed-e6fa-42a7-84e0-c8c53f5af408"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\":\"accepted\",\"message_id\":\"{{ $json.body.message_id }}\"}",
+        "options": {}
+      },
+      "id": "e7939261-c8f6-4789-8014-be5ba2162d7c",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "channel",
+              "value": "={{ $json.body.channel }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "thread_id",
+              "value": "={{ $json.body.thread_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "message_id",
+              "value": "={{ $json.body.message_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "from_id",
+              "value": "={{ $json.body.from_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "from_name",
+              "value": "={{ $json.body.from_name }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "to_id",
+              "value": "={{ $json.body.to_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "content_type",
+              "value": "={{ $json.body.content_type }}",
+              "type": "string"
+            },
+            {
+              "id": "a8",
+              "name": "text",
+              "value": "={{ $json.body.text }}",
+              "type": "string"
+            },
+            {
+              "id": "a9",
+              "name": "media_url",
+              "value": "={{ $json.body.media_url }}",
+              "type": "string"
+            },
+            {
+              "id": "a10",
+              "name": "timestamp",
+              "value": "={{ $json.body.timestamp }}",
+              "type": "string"
+            },
+            {
+              "id": "a11",
+              "name": "raw_payload",
+              "value": "={{ JSON.stringify($json.body.raw_payload || {}) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bd49b66c-0a4b-4f7c-ba70-03392de2d999",
+      "name": "Extract Body Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO omni_messages (channel, thread_id, message_id, from_id, from_name, to_id, content_type, text, media_url, raw_payload)\nVALUES ('{{ $json.channel }}', '{{ $json.thread_id }}', '{{ $json.message_id }}', '{{ $json.from_id }}', '{{ $json.from_name }}', '{{ $json.to_id }}', '{{ $json.content_type }}', '{{ $json.text }}', '{{ $json.media_url }}', '{{ $json.raw_payload }}'::jsonb)\nON CONFLICT (message_id) DO NOTHING\nRETURNING id;",
+        "options": {}
+      },
+      "id": "f6ba65bc-1104-46b6-a53f-d5a02c2582f3",
+      "name": "Save to omni_messages",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        320
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dedup-check",
+              "leftValue": "={{ $json.id }} ",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "d98b5d57-2929-4977-b122-d20e8168c122",
+      "name": "Is New Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO omni_users (channel, platform_user_id, display_name, last_seen)\nVALUES ('{{ $('Extract Body Data').item.json.channel }}', '{{ $('Extract Body Data').item.json.from_id }}', '{{ $('Extract Body Data').item.json.from_name }}', NOW())\nON CONFLICT (channel, platform_user_id) DO UPDATE SET\n  display_name = EXCLUDED.display_name,\n  last_seen = NOW();",
+        "options": {}
+      },
+      "id": "244366b4-55e6-4161-a50a-34d885e6afe3",
+      "name": "Upsert omni_users",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        224
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT is_excluded FROM omni_users WHERE channel = '{{ $('Extract Body Data').item.json.channel }}' AND platform_user_id = '{{ $('Extract Body Data').item.json.from_id }}';",
+        "options": {}
+      },
+      "id": "71e92b44-8748-4b53-b33c-16c582590714",
+      "name": "Check Excluded?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        224
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "excl-check",
+              "leftValue": "={{ $json.is_excluded }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notTrue",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "2209e741-1286-433e-b67f-72da828c911e",
+              "leftValue": "={{ $json.is_excluded }}",
+              "rightValue": "false",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "2a88787e-dc25-4820-83ea-2b0982ad54be",
+      "name": "Not Excluded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 3
+      },
+      "id": "73fa39ce-914f-42a3-b61e-6e88e4607a53",
+      "name": "Debounce Wait (3s)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        128
+      ],
+      "webhookId": "ec2d2619-018e-4c6c-a8c5-5b4abacfe977"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, channel, thread_id, from_id, from_name, to_id, content_type, text, media_url\nFROM omni_messages\nWHERE channel = '{{ $('Extract Body Data').item.json.channel }}'\n  AND thread_id = '{{ $('Extract Body Data').item.json.thread_id }}'\n  AND is_processed = FALSE\n  AND is_bot = FALSE\nORDER BY created_at ASC;",
+        "options": {}
+      },
+      "id": "f7dc391b-b550-4d10-b578-6ce93343d320",
+      "name": "Get Pending Messages",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1920,
+        128
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge all pending messages into one payload for AI Brain\nconst items = $input.all();\nif (!items.length) return [];\n\nconst first = items[0].json;\nconst mergedText = items.map(i => i.json.text).filter(Boolean).join(' ');\nconst mediaUrls = items.map(i => i.json.media_url).filter(Boolean);\nconst messageIds = items.map(i => i.json.id);\n\nreturn [{\n  json: {\n    channel: first.channel,\n    thread_id: first.thread_id,\n    from_id: first.from_id,\n    from_name: first.from_name,\n    to_id: first.to_id,\n    text: mergedText,\n    media_urls: mediaUrls,\n    message_ids: messageIds,\n    content_type: mediaUrls.length > 0 ? 'mixed' : 'text'\n  }\n}];"
+      },
+      "id": "a8d9a36a-3a65-4ea9-ad4f-b52f34eda803",
+      "name": "Merge Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE omni_messages SET is_processed = TRUE WHERE id IN ({{ $json.message_ids.join(',') }});",
+        "options": {}
+      },
+      "id": "5d6a283b-3f26-4d98-8dc2-8b0fa0666e4b",
+      "name": "Mark Processed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2400,
+        128
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "KLQwDTiC5AuEDzuE",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/omni_brain",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Merge Messages').item.json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "7818337a-24fc-4bfc-b690-b61f21b5052a",
+      "name": "→ AI Brain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 05 - Unified Ingestion Pipeline\n\n**Flow:** Webhook ← Adapters → Save → Dedup → Check Excluded → Debounce → Merge → AI Brain\n\n**Kế thừa:**\n- Debounce logic từ WF Zalo (Wait node)\n- Dedup via ON CONFLICT (message_id)\n- User excluded check từ WF Zalo\n- MergeMessage code từ WF Zalo Response\n\n**Mới:**\n- Unified schema cho mọi kênh\n- omni_users registry\n- Mark processed flag",
+        "height": 280,
+        "width": 400
+      },
+      "id": "de3f70f3-f18c-4d5b-a7e1-fc8ca08eefd3",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Ingestion Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Body Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Body Data": {
+      "main": [
+        [
+          {
+            "node": "Save to omni_messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to omni_messages": {
+      "main": [
+        [
+          {
+            "node": "Is New Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Message?": {
+      "main": [
+        [
+          {
+            "node": "Upsert omni_users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert omni_users": {
+      "main": [
+        [
+          {
+            "node": "Check Excluded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Excluded?": {
+      "main": [
+        [
+          {
+            "node": "Not Excluded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not Excluded?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Debounce Wait (3s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Debounce Wait (3s)": {
+      "main": [
+        [
+          {
+            "node": "Get Pending Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending Messages": {
+      "main": [
+        [
+          {
+            "node": "Merge Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Messages": {
+      "main": [
+        [
+          {
+            "node": "Mark Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Processed": {
+      "main": [
+        [
+          {
+            "node": "→ AI Brain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b5fb891c-befe-4227-8f12-79c4f01aadaa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e8b19ad14d4d3c2d22b8e18c90b76109e772e197a45312780eb3dee35fbf822"
+  },
+  "id": "gEQtJAyKOeTh4Uo1",
+  "tags": [
+    {
+      "updatedAt": "2026-04-13T04:06:51.628Z",
+      "createdAt": "2026-04-13T04:06:51.628Z",
+      "id": "FhZRwS9lz1jIE9yf",
+      "name": "omnichannel"
+    }
+  ]
+}
